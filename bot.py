@@ -95,6 +95,41 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/privacy")
+def privacy():
+    return Response("""<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AfricAI.edu Privacy Policy</title>
+<main style="max-width:760px;margin:3rem auto;padding:0 1rem;font:16px/1.6 system-ui,sans-serif">
+<h1>AfricAI.edu WhatsApp Teaching Assistant Privacy Policy</h1>
+<p><strong>Last updated:</strong> December 10, 2026<br><strong>Operator:</strong> Emilio Saenz<br><strong>Privacy contact:</strong> <a href="mailto:emiliosaenz2009@gmail.com">emiliosaenz2009@gmail.com</a></p>
+<p>This policy covers information processed when a teacher messages the AfricAI.edu WhatsApp teaching assistant. The bot is intended for teachers, not for students to use directly.</p>
+<h2>Information we process</h2>
+<p>The service processes the WhatsApp phone number associated with a message, message metadata, text you send, worksheet photos you submit, and prompts and replies needed to answer requests and create teaching materials or PDFs. Usage records linked to a phone number include request type and token counts.</p>
+<p>The bot does not require student information. Please do not send student names, faces, contact details, grades linked to named students, or other personal, sensitive, or confidential information. Crop or blur identifying details in worksheet photos.</p>
+<h2>How information is used and shared</h2>
+<p>Information is used to check whether a sender is an authorized teacher, answer requests, create teaching materials, maintain short conversation context, and enforce usage limits. WhatsApp and Meta transmit messages to the bot. Google’s Gemini API processes prompts and, when needed, worksheet photos to generate replies. Google’s data practices depend on whether the API project uses unpaid or paid services. For unpaid services, submitted content and generated responses may be used to improve Google products and may be reviewed by people. Do not submit personal, sensitive, or confidential information through an unpaid service. See <a href="https://aistudio.google.com/docs/terms">Google’s Gemini API terms</a>.</p>
+<p>Render hosts the bot. The bot does not sell message content or use it for advertising.</p>
+<h2>Retention and deletion</h2>
+<p>Saved conversation history is configured to be deleted after 7 days and usage records after 30 days. Queued message content is cleared after processing or when it expires. Photos are processed in memory; generated PDFs are sent through WhatsApp rather than saved by the bot. The free Render service uses temporary local storage, so records may be lost sooner if the service restarts, redeploys, or spins down. See <a href="https://render.com/docs/free">Render’s free-service documentation</a>.</p>
+<p>Send <code>/reset</code> to clear saved conversation history. To request deletion of other records linked to your number, email <a href="mailto:emiliosaenz2009@gmail.com">emiliosaenz2009@gmail.com</a>. The operator will review and handle such requests. More information is on the <a href="/data-deletion">data deletion instructions page</a>.</p>
+<h2>Changes</h2><p>This policy may be updated if the bot or its data practices change. The current version is available at this URL.</p>
+</main></html>""", mimetype="text/html; charset=utf-8")
+
+
+@app.get("/data-deletion")
+def data_deletion():
+    return Response("""<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AfricAI.edu Data Deletion</title>
+<main style="max-width:760px;margin:3rem auto;padding:0 1rem;font:16px/1.6 system-ui,sans-serif">
+<h1>AfricAI.edu Data Deletion Instructions</h1>
+<p>To clear saved conversation history, send <code>/reset</code> to the AfricAI.edu WhatsApp teaching assistant.</p>
+<p>To request deletion of other records associated with your WhatsApp phone number, email <a href="mailto:emiliosaenz2009@gmail.com">emiliosaenz2009@gmail.com</a>. Include the phone number used to message the bot so the request can be identified. The operator will review and handle the request.</p>
+<p>See the <a href="/privacy">privacy policy</a> for information about data use and retention.</p>
+</main></html>""", mimetype="text/html; charset=utf-8")
+
+
 @app.get("/webhook")
 def verify():
     expected = os.getenv("META_VERIFY_TOKEN", "")
