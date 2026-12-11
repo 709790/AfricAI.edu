@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, urlparse
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from flask import Flask, Response, request
@@ -217,6 +218,25 @@ def call(url, headers, payload=None, limit=1024 * 1024, timeout=35):
     return data
 
 
+def call_gemini(url, api_key, payload):
+    # Gemini can return 503 during temporary capacity spikes. Retry transient
+    # responses with bounded exponential backoff so teachers still get a reply.
+    for attempt in range(4):
+        try:
+            return json.loads(call(url, {"x-goog-api-key": api_key}, payload))
+        except HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                raise
+            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            try:
+                delay = min(max(float(retry_after), 1), 30) if retry_after else min(2 ** attempt, 16)
+            except ValueError:
+                delay = min(2 ** attempt, 16)
+            LOG.warning("Gemini returned HTTP %d; retry %d/3 in %ss",
+                        exc.code, attempt + 1, delay)
+            time.sleep(delay)
+
+
 def meta(path, payload=None, headers=None):
     version = os.getenv("META_GRAPH_VERSION", "v24.0")
     auth = {"Authorization": f"Bearer {os.environ['META_ACCESS_TOKEN']}", **(headers or {})}
@@ -255,24 +275,23 @@ def ask(history, question, image):
         parts.append(image)
     contents.append({"role": "user", "parts": parts})
     model = quote(os.getenv("GEMINI_MODEL", "gemini-3.8-flash"), safe="")
-    result = json.loads(call(
+    payload = {"system_instruction": {"parts": [{"text": PROMPT}]}, "contents": contents,
+               "generationConfig": {"responseMimeType": "application/json",
+                                    "thinkingConfig": {"thinkingLevel": "low"},
+                                    "maxOutputTokens": 4200,
+                                    "responseSchema": {"type": "OBJECT",
+                                        "required": ["reply", "pdf_title", "pdf_body"],
+                                        "properties": {key: {"type": "STRING"} for key in
+                                                       ("reply", "pdf_title", "pdf_body")}}}}
+    result = call_gemini(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        {"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
-        {"system_instruction": {"parts": [{"text": PROMPT}]}, "contents": contents,
-         "generationConfig": {"responseMimeType": "application/json",
-                              "thinkingConfig": {"thinkingLevel": "low"},
-                              "maxOutputTokens": 4200,
-                              "responseSchema": {"type": "OBJECT",
-                                  "required": ["reply", "pdf_title", "pdf_body"],
-                                  "properties": {key: {"type": "STRING"} for key in
-                                                 ("reply", "pdf_title", "pdf_body")}}}}))
+        os.environ["GEMINI_API_KEY"], payload)
     candidate = result["candidates"][0]
     output = json.loads("".join(part.get("text", "") for part in candidate["content"]["parts"]
                                 if not part.get("thought")))
     if not output.get("reply", "").strip():
         raise ValueError("Empty model reply")
     return output, result.get("usageMetadata", {})
-
 
 def make_pdf(title, body):
     root = Path(os.getenv("FONT_DIR", "/usr/share/fonts/truetype"))
