@@ -147,12 +147,14 @@ def ingest():
     signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not secret or not hmac.compare_digest(signature.encode(),
                                              request.headers.get("X-Hub-Signature-256", "").encode()):
+        LOG.warning("Rejected webhook: invalid signature")
         return "", 403
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return "", 400
     if payload.get("object") != "whatsapp_business_account":
         return "", 200
+    received = queued = 0
     phone_id = os.getenv("META_PHONE_NUMBER_ID")
     now = int(time.time())
     with database() as conn:
@@ -164,6 +166,7 @@ def ingest():
                 if value.get("metadata", {}).get("phone_number_id") != phone_id:
                     continue
                 for msg in value.get("messages", []):
+                    received += 1
                     sender = msg.get("from", "")
                     if not msg.get("id") or not re.fullmatch(r"[0-9]{6,20}", sender):
                         continue
@@ -180,8 +183,10 @@ def ingest():
                         continue
                     if created < now - MESSAGE_LIFETIME:
                         continue
-                    conn.execute("INSERT OR IGNORE INTO jobs(id,sender,kind,body,media,created) VALUES(?,?,?,?,?,?)",
-                                 (msg["id"], sender, kind, body[:4096], media, created))
+                    cursor = conn.execute("INSERT OR IGNORE INTO jobs(id,sender,kind,body,media,created) VALUES(?,?,?,?,?,?)",
+                                           (msg["id"], sender, kind, body[:4096], media, created))
+                    queued += int(cursor.rowcount > 0)
+    LOG.info("Verified WhatsApp webhook; messages=%d queued=%d", received, queued)
     return "", 200
 
 
@@ -299,6 +304,7 @@ def send(sender, reply, document=None):
         message = {"type": "document", "document": {"id": media["id"],
                    "filename": "teaching-material.pdf", "caption": reply[:900]}}
         meta(f"{phone}/messages", {**common, **message})
+        LOG.info("WhatsApp reply accepted by Meta")
         return
     remaining = reply.strip()
     while remaining:
@@ -309,6 +315,9 @@ def send(sender, reply, document=None):
                 end = split
         chunk, remaining = remaining[:end], remaining[end:].lstrip()
         meta(f"{phone}/messages", {**common, "type": "text", "text": {"body": chunk}})
+
+
+    LOG.info("WhatsApp reply accepted by Meta")
 
 
 def reserve(sender, kind, now):
@@ -337,6 +346,7 @@ def process(job):
             conn.execute("DELETE FROM history WHERE sender = ?", (sender,))
         send(sender, "Your saved conversation history has been cleared.")
         return
+    LOG.info("Processing queued %s request", kind)
     if kind == "unsupported":
         send(sender, "Please send a text message or a photo with a short description of what you need.")
         return
@@ -413,6 +423,7 @@ def tick():
 
 def worker():
     # Only one worker is deployed. A crash can leave delivery status uncertain.
+    LOG.info("WhatsApp message worker started")
     with database() as conn:
         conn.execute("UPDATE jobs SET state='interrupted', body='', media='' WHERE state='working'")
     while True:
