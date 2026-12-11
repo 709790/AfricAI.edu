@@ -63,7 +63,7 @@ CREATE INDEX IF NOT EXISTS usage_created ON usage(created);
 def database():
     path = Path(os.getenv("DB_PATH", "data/bot.sqlite"))
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=10)
+    conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA secure_delete=ON")
     try:
@@ -74,9 +74,19 @@ def database():
 
 
 def initialize():
-    with database() as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(SCHEMA)
+    # The worker and Gunicorn can import this module at the same time on Render.
+    # Retry SQLite startup locks so a fresh database does not crash the service.
+    for attempt in range(30):
+        try:
+            with database() as conn:
+                conn.execute("PRAGMA busy_timeout=30000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.executescript(SCHEMA)
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == 29:
+                raise
+            time.sleep(min(0.1 * (attempt + 1), 1))
 
 
 def normalize_number(value):
