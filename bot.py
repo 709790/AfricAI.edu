@@ -375,6 +375,11 @@ def process(job):
             conn.execute("DELETE FROM history WHERE sender = ?", (sender,))
         send(sender, "Your saved conversation history has been cleared.")
         return
+    if kind == "text" and question.casefold() in {
+            "hi", "hello", "hey", "good morning", "good afternoon", "good evening"}:
+        send(sender, "Hello! I'm AfricAI's teaching assistant. Send a worksheet photo, "
+                     "or ask for a lesson plan, quiz, explanation, or PDF.")
+        return
     LOG.info("Processing queued %s request", kind)
     if kind == "unsupported":
         send(sender, "Please send a text message or a photo with a short description of what you need.")
